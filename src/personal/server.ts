@@ -4,11 +4,13 @@ import { z } from "zod";
 import { AekoApiClient } from "../shared/api-client.js";
 import { asTextResult } from "../shared/tool-result.js";
 
+import { ProductOptions } from "../catalog/product-options.js";
 import { registerContextTools } from "../catalog/tools.js";
 
 const api = new AekoApiClient("personal");
 const server = new McpServer({ name: "AEKO Personal Shopper", version: "0.1.0" });
-registerContextTools(server, (path, init) => api.requestPublic(path, init));
+const products = new ProductOptions((path, init) => api.requestPublic(path, init));
+registerContextTools(server, products.read);
 
 server.tool(
   "catalog.search",
@@ -16,7 +18,7 @@ server.tool(
   { query: z.string().optional(), limit: z.number().int().min(1).max(100).default(20) },
   async ({ query, limit }) =>
     asTextResult(() =>
-      api.requestPublic(`/api/products?${new URLSearchParams({ q: query ?? "", limit: String(limit) })}`),
+      products.read(`/api/products?${new URLSearchParams({ q: query ?? "", limit: String(limit) })}`),
     ),
 );
 
@@ -24,17 +26,20 @@ server.tool(
   "catalog.get_brand",
   "Get a public AEKO Shop brand profile. Anonymous — works before OAuth.",
   { slug: z.string().min(1) },
-  async ({ slug }) => asTextResult(() => api.requestPublic(`/api/brands/${encodeURIComponent(slug)}`)),
+  async ({ slug }) => asTextResult(() => products.read(`/api/brands/${encodeURIComponent(slug)}`)),
 );
 
 server.tool(
   "catalog.get_product",
-  "Get a public AEKO Shop product detail (reviews, featured-in posts, community mentions) by brand slug and product slug. Anonymous — works before OAuth.",
+  "Get a public AEKO Shop product detail (options, reviews, featured-in posts, community mentions) by brand slug and product slug. `variants` lists each option (size, colour) with its variant_id for cart.add_item, price and availability_state; it is null when the options could not be read. Anonymous — works before OAuth.",
   { brand_slug: z.string().min(1), product_slug: z.string().min(1) },
   async ({ brand_slug, product_slug }) =>
-    asTextResult(() =>
-      api.requestPublic(`/api/brands/${encodeURIComponent(brand_slug)}/products/${encodeURIComponent(product_slug)}`),
-    ),
+    asTextResult(async () => {
+      const product = (await products.read(
+        `/api/brands/${encodeURIComponent(brand_slug)}/products/${encodeURIComponent(product_slug)}`,
+      )) as { id: string };
+      return { ...product, variants: await products.list(product.id) };
+    }),
 );
 
 server.tool(
@@ -46,15 +51,28 @@ server.tool(
 
 server.tool(
   "cart.add_item",
-  "Add a product to a draft cart.",
-  { cart_id: z.string().uuid(), product_id: z.string().uuid(), quantity: z.number().int().min(1).max(99).default(1) },
+  "Add a product to a draft cart. A product with several options (size, colour) needs the variant_id of the one the shopper chose. When the option is missing or sold out, nothing is added and the answer lists the choices in `variants`.",
+  {
+    cart_id: z.string().uuid(),
+    product_id: z.string().uuid(),
+    variant_id: z
+      .string()
+      .uuid()
+      .optional()
+      .describe("The chosen option, from `variants` in catalog.get_product. Leave out for a product with only one."),
+    quantity: z.number().int().min(1).max(99).default(1),
+  },
   async ({ cart_id, ...payload }) =>
-    asTextResult(() =>
-      api.request(`/agent/v1/cart/${encodeURIComponent(cart_id)}/items`, {
-        method: "POST",
-        body: JSON.stringify(payload),
-      }),
-    ),
+    asTextResult(async () => {
+      try {
+        return await api.request(`/agent/v1/cart/${encodeURIComponent(cart_id)}/items`, {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+      } catch (error) {
+        throw (await products.explainRefusal(error, payload.product_id, payload.variant_id)) ?? error;
+      }
+    }),
 );
 
 server.tool(
@@ -87,7 +105,7 @@ server.tool(
   "List recent AEKO Shop community Q&A threads. Anonymous — works before OAuth.",
   { limit: z.number().int().min(1).max(50).default(20) },
   async ({ limit }) =>
-    asTextResult(() => api.requestPublic(`/api/community/threads?${new URLSearchParams({ limit: String(limit) })}`)),
+    asTextResult(() => products.read(`/api/community/threads?${new URLSearchParams({ limit: String(limit) })}`)),
 );
 
 server.tool(
@@ -95,7 +113,7 @@ server.tool(
   "Get one community thread with all replies. Anonymous — works before OAuth.",
   { thread_id: z.string().uuid() },
   async ({ thread_id }) =>
-    asTextResult(() => api.requestPublic(`/api/community/threads/${encodeURIComponent(thread_id)}`)),
+    asTextResult(() => products.read(`/api/community/threads/${encodeURIComponent(thread_id)}`)),
 );
 
 server.tool(
