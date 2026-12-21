@@ -16,6 +16,8 @@ const BRAND = { id: "00000000-0000-4000-8000-0000000000b1", slug: "demo-shoes" }
 const RUNNER = "00000000-0000-4000-8000-000000000001";
 const LACES = "00000000-0000-4000-8000-000000000002";
 const BOOT = "00000000-0000-4000-8000-000000000003";
+const SANDAL = "00000000-0000-4000-8000-000000000004";
+const GIFT_CARD = "00000000-0000-4000-8000-000000000005";
 const SIZE_265 = "00000000-0000-4000-8000-000000000265";
 const SIZE_270 = "00000000-0000-4000-8000-000000000270";
 const SIZE_280 = "00000000-0000-4000-8000-000000000280";
@@ -35,6 +37,11 @@ const PRODUCTS = [
     variant(BOOT_BLACK, "Color", "Black", 9000),
     variant(BOOT_BROWN, "Color", "Brown", 9000, "out_of_stock"),
   ] },
+  { id: SANDAL, slug: "sandal", price: 1500, variants: [
+    variant("00000000-0000-4000-8000-000000000041", "Size", "250", 1500, "out_of_stock"),
+    variant("00000000-0000-4000-8000-000000000042", "Size", "260", 1500, "out_of_stock"),
+  ] },
+  { id: GIFT_CARD, slug: "gift-card", price: 1000, variants: [] },
 ];
 
 const RUNNER_CHOICES = [
@@ -106,6 +113,10 @@ async function shop(t, { cartCurrency = "USD", ucpStatus = 200 } = {}) {
     }
     if (pathname === "/api/products") return reply(200, { items: PRODUCTS.map((p) => ({ ...productRow(p), brand: BRAND })), next_cursor: null });
     if (pathname === `/api/brands/${BRAND.slug}`) return reply(200, { ...BRAND, products: PRODUCTS.map(productRow) });
+    // A renamed product: the API redirects its old address, but UCP only knows the new one.
+    if (pathname === `/api/brands/${BRAND.slug}/products/old-runner`) {
+      return res.writeHead(301, { Location: `/api/brands/${BRAND.slug}/products/runner` }).end();
+    }
     const detail = PRODUCTS.find(({ slug }) => pathname === `/api/brands/${BRAND.slug}/products/${slug}`);
     if (detail) return reply(200, { ...productRow(detail), brand: BRAND, reviews: [], siblings: PRODUCTS.filter((p) => p !== detail).map(productRow) });
     return reply(404, { detail: "not found" });
@@ -150,6 +161,18 @@ test("catalog.get_product shows every option with the id that cart.add_item take
   assert.equal(product.isError, false);
   assert.equal(product.json.id, RUNNER);
   assert.deepEqual(product.json.variants, RUNNER_CHOICES);
+});
+
+test("catalog.get_product shows the options of a product asked for by its old address", async (t) => {
+  const { call } = await shop(t);
+  const product = await call("catalog.get_product", { brand_slug: BRAND.slug, product_slug: "old-runner" });
+  assert.deepEqual(product.json.variants, RUNNER_CHOICES);
+});
+
+test("catalog.get_product shows an empty list for a product without options", async (t) => {
+  const { call } = await shop(t);
+  const product = await call("catalog.get_product", { brand_slug: BRAND.slug, product_slug: "gift-card" });
+  assert.deepEqual(product.json.variants, []);
 });
 
 test("catalog.get_product still answers when the options cannot be read", async (t) => {
@@ -200,6 +223,15 @@ test("cart.add_item answers a sold-out option with the choices", async (t) => {
   assert.equal(refused.json?.reason, "option_sold_out", refused.text);
   assert.equal(refused.json.added, false);
   assert.deepEqual(refused.json.variants, RUNNER_CHOICES);
+});
+
+test("cart.add_item does not ask for a choice when every option is sold out", async (t) => {
+  const { call } = await shop(t);
+  await call("catalog.search", {});
+  const refused = await call("cart.add_item", { cart_id: CART, product_id: SANDAL });
+  assert.equal(refused.json?.reason, "option_required", refused.text);
+  assert.match(refused.json.message, /Every option of this product is sold out/);
+  assert.doesNotMatch(refused.json.message, /call cart\.add_item again/);
 });
 
 test("cart.add_item answers an option of another product with the right choices", async (t) => {

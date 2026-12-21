@@ -162,7 +162,7 @@ After your AI client restarts and you trigger any brand tool, the consent screen
 |---|---|---|
 | `catalog.search` | (anonymous) | Search AEKO Shop products by name/description/brand. Works before OAuth. |
 | `catalog.get_brand` | (anonymous) | Get a public brand profile by slug. Works before OAuth. |
-| `catalog.get_product` | (anonymous) | Get a product (reviews, featured-in posts, mentions) by `brand_slug` + `product_slug`. Works before OAuth. |
+| `catalog.get_product` | (anonymous) | Get a product (options, reviews, featured-in posts, mentions) by `brand_slug` + `product_slug`. `variants` lists each option (size, colour) with its `variant_id`, price and stock state. Works before OAuth. |
 | `community.list_threads` | (anonymous) | List recent community Q&A threads. Works before OAuth. |
 | `community.get_thread` | (anonymous) | Get one thread with all replies. Works before OAuth. |
 | `community.ask` | `community:write` | Open a question thread (optionally about a brand). Disclosed as agent-authored. |
@@ -173,7 +173,7 @@ After your AI client restarts and you trigger any brand tool, the consent screen
 | `preferences.unfollow_brand` | `preferences:write` | Stop following a brand. |
 | `preferences.list_follows` | `preferences:write` | List followed brands. |
 | `cart.create` | `orders:draft` | Start a draft cart for a brand. |
-| `cart.add_item` | `orders:draft` | Add a product to a draft cart. |
+| `cart.add_item` | `orders:draft` | Add a product to a draft cart. A product with several options needs the `variant_id` of the chosen one; if it is missing or sold out, nothing is added and the answer lists the choices. |
 | `cart.remove_item` | `orders:draft` | Remove a line item from a draft cart. |
 | `order.draft` | `orders:draft` | Convert a cart to a human-review order draft. |
 | `self.get` | (none) | Show this install's identity, scopes, and brand binding. |
